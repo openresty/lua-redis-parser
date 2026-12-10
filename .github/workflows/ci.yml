@@ -27,10 +27,16 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
+        timeout-minutes: 5
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends build-essential git lua5.1 \
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -q
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 \
+            install -y --no-install-recommends build-essential git lua5.1 \
             liblua5.1-0-dev libipc-run3-perl libtest-base-perl libtest-longstring-perl valgrind
+
+      - name: Clone Lua CJSON
+        timeout-minutes: 3
+        run: |
           git clone --depth=1 https://github.com/openresty/lua-cjson.git
 
       - name: Build OpenResty LuaJIT
