@@ -1,0 +1,60 @@
+name: Build and test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.lua }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        lua: ['Lua 5.1', 'OpenResty LuaJIT']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends build-essential git lua5.1 \
+            liblua5.1-0-dev libipc-run3-perl libtest-base-perl libtest-longstring-perl valgrind
+          git clone --depth=1 https://github.com/openresty/lua-cjson.git
+
+      - name: Build OpenResty LuaJIT
+        if: matrix.lua == 'OpenResty LuaJIT'
+        run: |
+          git clone --depth=1 -b v2.1-agentzh https://github.com/openresty/luajit2.git
+          make -C luajit2 -j"$(nproc)" PREFIX="$RUNNER_TEMP/luajit"             XCFLAGS='-DLUA_USE_APICHECK -DLUA_USE_ASSERT'
+          make -C luajit2 install PREFIX="$RUNNER_TEMP/luajit"
+
+      - name: Run tests and Valgrind
+        env:
+          LUA_RUNTIME: ${{ matrix.lua }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          if [[ "$LUA_RUNTIME" == 'OpenResty LuaJIT' ]]; then
+            lua_bin="$RUNNER_TEMP/luajit/bin/luajit"
+            headers="$RUNNER_TEMP/luajit/include/luajit-2.1"
+          else
+            lua_bin="$(command -v lua5.1)"
+            headers=/usr/include/lua5.1
+          fi
+          ln -s "$lua_bin" "$RUNNER_TEMP/bin/lua"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          lua -v
+          make -C lua-cjson "LUA_INCLUDE_DIR=$headers"
+          export LUA_CPATH="$PWD/lua-cjson/?.so;;"
+          make "LUA_INCLUDE_DIR=$headers" test valtest
